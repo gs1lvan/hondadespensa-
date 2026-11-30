@@ -1,8 +1,8 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-// Conexión pública de la aplicación existente: la seguridad depende de RLS en Supabase.
-const SUPABASE_URL = 'https://yqumpnoxmzkmnxnjrkjl.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_WcQCzIlbBTktSMzva2qsQw_VnwYD4Aq';
+// Conexión privada del NAS mediante Tailscale: la clave es pública y los permisos dependen de RLS.
+const SUPABASE_URL = 'https://debian.tail8a6219.ts.net';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_0XxhIpXH_msjGfnDhIDsNW_LYPPON6H';
 const LOCAL_KEY = 'despensa_segunda_vivienda_v1';
 const db = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = id => document.getElementById(id);
