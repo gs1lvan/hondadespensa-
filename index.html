@@ -32,7 +32,7 @@
       }catch{}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=130">
+  <link rel="stylesheet" href="styles.css?v=131">
   <style>html { background-color:var(--app-bg-color,#071c32); }</style>
 
   <style>
@@ -976,19 +976,19 @@
         <div class="admin-group-content">
           <label class="alternate-home-setting"><input id="enableHomeCardRemoval" type="checkbox"> Activar eliminar tarjetas de inicio</label>
           <section class="admin-section personal-catalog-tools">
-            <h2>Catálogos guardados</h2>
-            <form id="savePantryCatalog" class="add">
-              <label for="personalCatalogName">Nombre del catálogo</label>
-              <input id="personalCatalogName" maxlength="100" placeholder="Ej. Despensa española" required>
-              <button type="submit">Guardar catálogo de esta despensa</button>
-            </form>
-            <p class="hint">Los alimentos marcados se incluirán. Podrás recuperar los demás al editar el catálogo.</p>
-            <button id="exportPersonalCatalog" class="secondary" type="button">Exportar catálogo personal</button>
-            <p id="personalCatalogExportStatus" class="admin-msg" role="status" hidden></p>
+            <h2>Cargar configuración</h2>
+            <label for="savedConfigurationSelect">Configuraciones guardadas</label>
+            <div class="configuration-load-controls">
+              <select id="savedConfigurationSelect" aria-label="Configuración guardada" disabled><option value="">Elige una configuración</option></select>
+              <button id="loadPantryConfiguration" type="button" disabled>Cargar configuración</button>
+            </div>
+            <label class="configuration-file-label" for="importPantryConfiguration">O cargar un archivo de configuración</label>
+            <input id="importPantryConfiguration" type="file" accept=".json,application/json">
+            <p class="hint">Se añaden las categorías y los alimentos que falten, sin borrar los actuales ni cambiar sus casillas.</p>
             <p id="savedCatalogStatus" class="hint" role="status"></p>
-            <div id="savedCatalogs"></div>
+            <div id="savedCatalogs" hidden></div>
           </section>
-          <details class="admin-group-panel" id="adminDefaultCategoriesPanel">
+          <details class="admin-group-panel" id="adminDefaultCategoriesPanel" hidden>
             <summary>Añadir categorías por defecto</summary>
             <div class="admin-group-content">
               <p class="hint admin-default-categories-hint">Añade categorías y personalízalas en tu despensa.</p>
@@ -1099,6 +1099,18 @@
               <button id="dedup" class="secondary" type="button">Eliminar duplicados</button>
             </div>
             <div id="adminFoods" class="admin-list"></div>
+            <section id="savePantryConfigurationSection" class="personal-catalog-tools" hidden>
+              <h2>Guardar configuración</h2>
+              <p class="hint">Guarda todas las categorías y sus alimentos. Las casillas «Ya tengo» no forman parte de la configuración. Si reutilizas un nombre guardado, se actualizará esa configuración.</p>
+              <form id="savePantryCatalog" class="add">
+                <label for="personalCatalogName">Nombre de la configuración</label>
+                <input id="personalCatalogName" maxlength="100" placeholder="Ej. Camper o Casa" required>
+                <button type="submit">Guardar configuración</button>
+              </form>
+              <button id="exportPersonalCatalog" class="secondary" type="button">Descargar archivo</button>
+              <p id="personalCatalogExportStatus" class="admin-msg" role="status" hidden></p>
+              <p id="savePantryConfigurationStatus" class="hint" role="status"></p>
+            </section>
           </section>
         </div>
       </details>
@@ -1262,7 +1274,7 @@
       </div>
     </form>
   </dialog>
-  <script type="module" src="app.js?v=191"></script>
+  <script type="module" src="app.js?v=192"></script>
   <script>
     function clearPantrySearch() {
       const search = document.getElementById('search');

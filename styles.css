@@ -943,3 +943,12 @@ body:has(#items[data-home=nevera-vintage]:not([hidden])) .hero .polaroid {
 .reference-city-results button { text-align:start; }
 #pendingShareForm { margin-block-start:12px; }
 #pendingShareForm label { display:block; margin-block-end:6px; }
+
+/* Configuraciones: carga arriba y edición y guardado en Administrar categorías. */
+.configuration-load-controls{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 18px}
+.configuration-load-controls select{flex:1 1 210px}
+.configuration-load-controls button{flex:1 1 180px;min-height:44px}
+.configuration-file-label{display:block;margin-bottom:8px}
+#importPantryConfiguration{max-width:100%;min-height:44px;font:inherit}
+#savePantryConfigurationSection{margin-top:24px;padding-top:20px;border-top:1px solid var(--theme-edge,#76a4c1)}
+#savePantryConfigurationSection h2{margin-bottom:10px}

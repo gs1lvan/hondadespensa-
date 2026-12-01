@@ -37,8 +37,8 @@ test('la despensa abre en la vista normal y permite entrar en Administración', 
  assert.match(create,/<button class="pantry-create-continue" type="button">Seguir<\/button>/);
  assert.match(create,/next\.onclick=\(\)=>\{\s*if\(!selectedPantry\|\|notice.hidden\)return;\s*return createPantry\(selectedPantry.icono,selectedPantry.nombre,selectedPantry.button\)/,
   'La despensa solo se crea al pulsar Seguir tras mostrar el aviso');
- assert.match(create,/p_cargar_catalogo:true,\s*p_frescos:Object\.entries\(freshCatalogGroups\)/,
-  'El alta siempre carga los catálogos de secos y frescos');
+ assert.match(create,/p_cargar_catalogo:false,p_frescos:\[\]/,
+  'Las despensas nuevas comienzan vacías y se configuran desde Administrar categorías');
  assert.match(js,/\$\('adminToggle'\)\.onclick=\(\)=>\{[\s\S]*?showPantryAdministration\(!adminMode\)/,
   'Se debe poder cambiar de Administración a la despensa y viceversa');
  assert.match(js,/adminToggle\.innerHTML=adminMode\?'← Volver a despensa'/,
@@ -141,28 +141,18 @@ test('Administración distribuye inicio, Estilos y alimentos en paneles padres',
   ]) assert.ok(js.includes(section), 'Falta un ajuste visual: ' + section);
 });
 
-test('catálogos secos y frescos juntos en Añadir categorías por defecto',()=>{
- const start=html.indexOf('id="adminDefaultCategoriesPanel"');
- const end=html.indexOf('<summary>✏️ Administrar catálogo</summary>',start);
- assert.ok(start>=0&&end>start,'No existe el panel de categorías por defecto');
- const region=html.slice(start,end);
- assert.match(html,/<details class="admin-group-panel" id="adminDefaultCategoriesPanel">/,'El nuevo panel debe comenzar plegado');
+test('Administrar categorías es el único editor y las configuraciones se cargan arriba',()=>{
  const tools=html.slice(html.indexOf('id="adminToolsPanel"'),html.indexOf('id="adminProfilePanel"'));
- for(const id of ['adminDefaultCategoriesPanel','exportPersonalCatalog','savePantryCatalog','savedCatalogs'])
-  assert.ok(tools.includes('id="'+id+'"'),'Falta en Herramientas de administrador: '+id);
- assert.match(region,/<summary>Añadir categorías por defecto<\/summary>/);
- assert.match(region,/Añade categorías y personalízalas en tu despensa/);
- assert.match(region,/<summary>📚 Alimentos secos<\/summary>/);
- assert.match(region,/<summary>🥬 Alimentos frescos<\/summary>/);
- for(const id of ['catalogSearch','catalogItems','freshCatalog','freshCatalogSearch','freshCatalogItems']){
-  assert.ok(region.includes('id="'+id+'"'),'No se ha conservado el control '+id);
+ const editor=html.slice(html.indexOf('id="adminCategoriesPanel"'),html.indexOf('id="adminAddMount"'));
+ for(const id of ['savedConfigurationSelect','loadPantryConfiguration','importPantryConfiguration'])
+  assert.ok(tools.includes('id="'+id+'"'),'La carga debe estar arriba: '+id);
+ for(const id of ['savePantryCatalog','personalCatalogName','exportPersonalCatalog']){
+  assert.ok(editor.includes('id="'+id+'"'),'El guardado debe estar junto al único editor: '+id);
+  assert.ok(!tools.includes('id="'+id+'"'),'No duplicar el guardado arriba: '+id);
  }
- const js=read('app.js');
- assert.match(js,/function renderCatalog\(\)\{\s*if\(!isAdministrator\(\)\)return;/);
- assert.match(js,/renderCatalogList\(\$\('catalogItems'\),\$\('catalogSearch'\),groups,catalogOpen\)/);
- assert.match(js,/renderCatalogList\(\$\('freshCatalogItems'\),\$\('freshCatalogSearch'\),Object\.entries\(freshCatalogGroups\),freshCatalogOpen\)/);
- assert.match(js,/\$\('freshCatalog'\)\.hidden=false/,'El catálogo de frescos debe mantenerse operativo');
- assert.equal((html.match(/id="adminDefaultCategoriesPanel"/g)||[]).length,1,'No duplicar el panel');
+ assert.ok(html.includes('id="adminDefaultCategoriesPanel" hidden>'),'La vía anterior permanece oculta');
+ for(const id of ['adminProfilePanel','adminPantryPanel','adminAlternateHomePanel','adminNotesPanel','adminStylesPanel'])
+  assert.ok(html.includes('id="'+id+'"'),'Conservar el apartado '+id);
 });
 
 test('el borrado de categoría incluye alimentos con confirmación y respeta la despensa', async()=>{

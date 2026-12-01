@@ -22,4 +22,4 @@ jobs:
         with:
           node-version: "22"
       - name: Ejecutar smoke tests
-        run: node --test tests/quality-smoke.test.mjs
+        run: node --test tests/*.test.mjs

@@ -2447,7 +2447,7 @@ function choosePantry(keepBackground=false,recordHistory=true){
    <button class="pantry-create-continue" type="button">Seguir</button>
   </div>
   <div class="pantry-create-progress" hidden>
-   <label for="pantry-loading-bar">Cargando alimentos en despensa</label>
+   <label for="pantry-loading-bar">Creando despensa</label>
    <progress id="pantry-loading-bar"></progress>
   </div>
   <p class="hint" role="status"></p>
@@ -2510,9 +2510,7 @@ function choosePantry(keepBackground=false,recordHistory=true){
   loading.hidden=false;
   status.textContent=loading.querySelector('label').textContent;
   const params={
-   p_nombre:nombre,p_icono:icono,p_cargar_catalogo:true,
-   p_frescos:Object.entries(freshCatalogGroups).flatMap(([categoria,names])=>
-    names.map(nombre=>({categoria,nombre,icono:suggestedCategoryIcon(categoria)})))
+   p_nombre:nombre,p_icono:icono,p_cargar_catalogo:false,p_frescos:[]
   };
   let id;
   try{
@@ -2789,6 +2787,10 @@ deletePantryButton.onclick=()=>removePantry(activePantry,deletePantryButton,dele
 async function signedIn(currentSession,restorePantry=false){
  session=currentSession;
  $('adminToolsPanel').hidden=!isAdministrator();
+ $('savePantryConfigurationSection').hidden=!isAdministrator();
+ availablePantryConfigurations=[];
+ syncConfigurationControls();
+ $('savePantryConfigurationStatus').textContent='';
  $('savedCatalogs').replaceChildren();
  $('savedCatalogStatus').textContent='';
  $('personalCatalogName').value='';
@@ -2986,7 +2988,8 @@ $('exportPersonalCatalog').onclick=async event=>{
  try{
   const catalog=await readPersonalCatalog(pantry);
   if(activePantry!==pantry||session!==account||!adminMode)return;
-  downloadPersonalCatalog(catalog);
+  const nombre=$('personalCatalogName').value.trim()||pantry.nombre;
+  downloadPersonalCatalog({...catalog,nombre},configurationFilename(nombre));
   status.textContent='Descarga iniciada.';
  }catch{
   if(activePantry===pantry&&session===account&&adminMode)
@@ -3002,68 +3005,157 @@ let savingCatalog=false;
 
 function catalogError(error){
  if(['42P01','PGRST205','PGRST202'].includes(error.code))
-  return 'Para guardar catálogos, falta ejecutar la migración de Supabase.';
- if(error.code==='23505')return 'Ya hay un catálogo con ese nombre.';
+  return 'No se pudo acceder a las configuraciones guardadas.';
+ if(error.code==='23505')return 'Ya hay una configuración con ese nombre. Usa otro nombre para conservar ambas.';
  return error.message||'No se pudo completar la operación.';
 }
+
+let availablePantryConfigurations=[];
+let loadingPantryConfiguration=false;
+const configurationFilename=name=>'hondadespensa-'+folded(name).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+
+function syncConfigurationControls(){
+ const select=$('savedConfigurationSelect');
+ const selected=select.value;
+ select.replaceChildren(new Option('Elige una configuración',''));
+ for(const configuration of availablePantryConfigurations)select.add(new Option(configuration.nombre,configuration.id));
+ if(availablePantryConfigurations.some(configuration=>configuration.id===selected))select.value=selected;
+ const locked=loadingPantryConfiguration||savingCatalog;
+ select.disabled=locked||!availablePantryConfigurations.length;
+ $('loadPantryConfiguration').disabled=locked||!select.value;
+ $('importPantryConfiguration').disabled=locked;
+ savePantryCatalog.querySelector('button').disabled=locked;
+ $('exportPersonalCatalog').disabled=locked;
+}
+$('savedConfigurationSelect').onchange=syncConfigurationControls;
 
 async function loadSavedCatalogs(){
  const account=session;
  const request=++savedCatalogLoad;
  const {data:catalogs,error}=await db.from('catalogos_personales')
-  .select('id,nombre,contenido,predeterminado').order('nombre');
+  .select('id,nombre,contenido').order('nombre');
  if(session!==account||request!==savedCatalogLoad)return;
- if(error){
-  savedCatalogs.replaceChildren();
-  savedCatalogStatus.textContent=catalogError(error);
-  return;
- }
- savedCatalogs.replaceChildren();
- if(!catalogs.length){
-  savedCatalogStatus.textContent='Todavía no hay catálogos guardados.';
-  return;
- }
- const current=catalogs.find(catalog=>catalog.predeterminado);
- savedCatalogStatus.textContent=current?'Predeterminado para nuevas despensas: '+current.nombre:'Las nuevas despensas cargan el catálogo básico original.';
- for(const catalog of catalogs){
-  const card=document.createElement('section');card.className='saved-catalog-card';
-  const name=document.createElement('h3');name.textContent=catalog.nombre;
-  const groups=document.createElement('p');groups.className='hint';
-  groups.textContent=catalog.contenido.secos.length+' categorías de secos · '+catalog.contenido.frescos.length+' de frescos';
-  const actions=document.createElement('div');actions.className='admin-actions';
-  const controls=[
-   ['Editar',()=>openSavedCatalog(catalog)],
-   ['Exportar',()=>{
-    const filename='hondadespensa-'+folded(catalog.nombre).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-    downloadPersonalCatalog({...catalog.contenido,nombre:catalog.nombre},filename);
-   }],
-   [catalog.predeterminado?'Quitar como predeterminado':'Usar por defecto',()=>mutateSavedCatalog(async()=>{
-    const {error}=await db.rpc('fijar_catalogo_predeterminado',{p_catalogo_id:catalog.predeterminado?null:catalog.id});
-    if(error)throw error;
-   })],
-   ['Eliminar',()=>{
-    const message='¿Eliminar el catálogo «'+catalog.nombre+'»?'+(catalog.predeterminado?' Las nuevas despensas volverán al catálogo básico original.':'');
-    if(confirm(message))return mutateSavedCatalog(async()=>{
-     const {error}=await db.from('catalogos_personales').delete().eq('id',catalog.id).select('id').single();
-     if(error)throw error;
-    });
-   }]
-  ];
-  for(const [label,action] of controls){
-   const button=document.createElement('button');button.type='button';button.className=label==='Eliminar'?'danger':'secondary';
-   button.textContent=label;
-   button.onclick=()=>{if(isAdministrator()&&!savingCatalog)action();};
-   actions.append(button);
-  }
-  card.append(name,groups,actions);
-  savedCatalogs.append(card);
- }
+ availablePantryConfigurations=error?[]:catalogs;
+ syncConfigurationControls();
+ savedCatalogStatus.textContent=error?catalogError(error)
+  :catalogs.length?'Elige una configuración para cargarla en esta despensa.':'Todavía no hay configuraciones guardadas. Crea una en Administrar categorías.';
 }
 
+function normalizePantryConfiguration(source){
+ if(!source||source.version!==1||!Array.isArray(source.secos)||!Array.isArray(source.frescos))
+  throw new Error('El archivo no es una configuración válida de HondaDespensa.');
+ const result={version:1,secos:[],frescos:[]},categories=new Set();
+ for(const group of ['secos','frescos']){
+  for(const category of source[group]){
+   if(!category||typeof category.nombre!=='string'||!category.nombre.trim()||category.nombre.trim().length>120||!Array.isArray(category.alimentos))
+    throw new Error('Hay una categoría con nombre o alimentos no válidos.');
+   const nombre=category.nombre.trim(),key=categoryIdentity(nombre);
+   if(!key||categories.has(key))throw new Error('Hay categorías repetidas en la configuración.');
+   categories.add(key);
+   const icono=category.icono??suggestedCategoryIcon(nombre);
+   if(typeof icono!=='string'||!icono.trim()||icono.length>16)throw new Error('Hay un icono de categoría no válido.');
+   const names=new Set(),alimentos=[];
+   for(const food of category.alimentos){
+    if(typeof food!=='string'||!food.trim()||food.trim().length>100)throw new Error('Hay un alimento con nombre no válido.');
+    const name=food.trim(),key=folded(name);
+    if(names.has(key))throw new Error('Hay alimentos repetidos en «'+nombre+'».');
+    names.add(key);alimentos.push(name);
+   }
+   result[group].push({nombre,icono:icono.trim(),alimentos});
+  }
+ }
+ if(!categories.size)throw new Error('La configuración debe incluir al menos una categoría.');
+ return result;
+}
+
+async function applyPantryConfiguration(source,name){
+ const pantry=activePantry,account=session;
+ if(!pantry||!account||!adminMode||!isAdministrator()||loadingPantryConfiguration||savingCatalog)return;
+ if(busy||categoryMutation||pendingCategoryAvailability||pendingFoodAvailability.size){
+  savedCatalogStatus.textContent='Espera a que se guarden los cambios de la despensa y vuelve a intentarlo.';return;
+ }
+ let configuration;
+ try{configuration=normalizePantryConfiguration(source);}
+ catch(error){savedCatalogStatus.textContent=error.message;return;}
+ const ensureCurrent=()=>{
+  if(session!==account||activePantry!==pantry)throw new Error('La despensa ha cambiado. Vuelve a abrirla para cargar la configuración.');
+ };
+ loadingPantryConfiguration=busy=categoryMutation=true;
+ $('adminCategoriesPanel').inert=true;
+ syncConfigurationControls();
+ savedCatalogStatus.textContent='Cargando configuración…';
+ let categoriesAdded=0,foodsAdded=0;
+ try{
+  const [categories,foods]=await Promise.all([
+   readPantryCatalogRows(offset=>readPantryCategoriesPage(pantry.id,offset)),
+   readPantryCatalogRows(offset=>db.from('alimentos').select('id,nombre,categoria,categoria_id')
+    .eq('despensa_id',pantry.id).order('id').range(offset,offset+499))
+  ]);
+  ensureCurrent();
+  for(const group of ['secos','frescos'])for(const category of configuration[group]){
+   ensureCurrent();
+   let target=categories.find(existing=>categoryIdentity(existing.nombre)===categoryIdentity(category.nombre)
+    ||existing.nombres_anteriores?.some(name=>categoryIdentity(name)===categoryIdentity(category.nombre)));
+   if(!target){
+    const row={nombre:category.nombre,icono:category.icono,despensa_id:pantry.id};
+    if(catalogSchemaAvailable!==false)row.grupo_catalogo=group;
+    const {data:created,error}=await db.from('categorias_despensa').insert(row).select('id,nombre').single();
+    if(error)throw error;
+    target=created;categories.push(target);categoriesAdded++;
+   }
+   ensureCurrent();
+   const seen=new Set(foods.filter(food=>food.categoria_id===target.id||(!food.categoria_id&&food.categoria===target.nombre))
+    .map(food=>folded(food.nombre)));
+   const rows=category.alimentos.filter(nombre=>!seen.has(folded(nombre))).map(nombre=>({
+    nombre,categoria:target.nombre,categoria_id:target.id,despensa_id:pantry.id,disponible:false
+   }));
+   for(let offset=0;offset<rows.length;offset+=200){
+    ensureCurrent();
+    const batch=rows.slice(offset,offset+200);
+    const {error}=await db.from('alimentos').insert(batch);
+    if(error)throw error;
+    foods.push(...batch);foodsAdded+=batch.length;
+   }
+  }
+  ensureCurrent();
+  savedCatalogStatus.textContent='Configuración «'+name+'» cargada: '+categoriesAdded+' categorías y '+foodsAdded+' alimentos añadidos.';
+  $('adminCategoriesPanel').open=true;
+  return true;
+ }catch(error){
+  if(session===account&&activePantry===pantry)savedCatalogStatus.textContent='No se completó la carga: '+error.message+' Puedes volver a intentarlo; los alimentos ya añadidos se conservarán.';
+ }finally{
+  loadingPantryConfiguration=busy=categoryMutation=false;
+  $('adminCategoriesPanel').inert=false;
+  syncConfigurationControls();
+  if(session===account&&activePantry===pantry)await refresh();
+ }
+}
+$('loadPantryConfiguration').onclick=async()=>{
+ const configuration=availablePantryConfigurations.find(item=>item.id===$('savedConfigurationSelect').value);
+ if(configuration&&await applyPantryConfiguration(configuration.contenido,configuration.nombre))$('personalCatalogName').value=configuration.nombre;
+};
+$('importPantryConfiguration').onchange=async event=>{
+ const file=event.target.files?.[0],pantry=activePantry,account=session;
+ event.target.value='';
+ if(!file)return;
+ try{
+  if(file.size>2*1024*1024)throw new Error('El archivo de configuración no puede superar 2 MB.');
+  const source=JSON.parse(await file.text());
+  if(session!==account||activePantry!==pantry)return;
+  const name=typeof source.nombre==='string'&&source.nombre.trim()?source.nombre.trim().slice(0,100):file.name.replace(/\.json$/i,'').slice(0,100);
+  if(await applyPantryConfiguration(source,name))
+   if(session===account&&activePantry===pantry)$('personalCatalogName').value=name;
+ }catch(error){
+  if(session===account&&activePantry===pantry)savedCatalogStatus.textContent=error instanceof SyntaxError?'El archivo no contiene un JSON válido.':error.message;
+ }
+};
+
 async function mutateSavedCatalog(action,status=savedCatalogStatus){
- if(!isAdministrator()||savingCatalog)return false;
+ if(!isAdministrator()||savingCatalog||loadingPantryConfiguration)return false;
  const account=session;
  savingCatalog=true;
+ $('adminCategoriesPanel').inert=true;
+ syncConfigurationControls();
  status.textContent='Guardando…';
  try{
   await action();
@@ -3074,26 +3166,36 @@ async function mutateSavedCatalog(action,status=savedCatalogStatus){
  }catch(error){
   if(session===account)status.textContent=catalogError(error);
   return false;
- }finally{savingCatalog=false;}
+ }finally{savingCatalog=false;$('adminCategoriesPanel').inert=false;syncConfigurationControls();}
 }
 
 savePantryCatalog.onsubmit=async event=>{
  event.preventDefault();
  const pantry=activePantry,account=session;
  const input=$('personalCatalogName'),nombre=input.value.trim();
- if(!adminMode||!nombre||!pantry)return;
+ if(!adminMode||!nombre||!pantry||loadingPantryConfiguration)return;
  const button=savePantryCatalog.querySelector('button');
  button.disabled=true;
  try{
   if(await mutateSavedCatalog(async()=>{
+   if(categoryMutation||busy)throw new Error('Espera a que termine el cambio de categorías o alimentos.');
    if(pendingCategoryAvailability?.pantryId===pantry.id||
     [...pendingFoodAvailability.values()].some(change=>change.pantry===pantry))
     throw new Error('Espera a que se guarden las casillas y vuelve a guardar el catálogo.');
-   const contenido=await readPersonalCatalog(pantry,{useAvailability:true});
+   const contenido=normalizePantryConfiguration(await readPersonalCatalog(pantry));
    if(activePantry!==pantry||session!==account)throw new Error('Vuelve a abrir la despensa que quieres guardar.');
-   const {error}=await db.from('catalogos_personales').insert({nombre,contenido});
+   const existing=availablePantryConfigurations.find(configuration=>configuration.nombre.toLocaleLowerCase('es')===nombre.toLocaleLowerCase('es'));
+   const {error}=existing
+    ?await db.from('catalogos_personales').update({contenido}).eq('id',existing.id).select('id').single()
+    :await db.from('catalogos_personales').insert({nombre,contenido});
    if(error)throw error;
-  }))input.value='';
+  },$('savePantryConfigurationStatus'))){
+   $('savePantryConfigurationStatus').textContent='Configuración «'+nombre+'» guardada. Ya puedes cargarla desde arriba.';
+   input.value=nombre;
+   const saved=availablePantryConfigurations.find(configuration=>configuration.nombre.toLocaleLowerCase('es')===nombre.toLocaleLowerCase('es'));
+   $('savedConfigurationSelect').value=saved?.id??'';
+   syncConfigurationControls();
+  }
  }finally{button.disabled=false;}
 };
 
@@ -3339,7 +3441,7 @@ const freshCatalogGroups={
 };
 const freshCatalogOpen=new Set();
 function renderCatalog(){
- if(!isAdministrator())return;
+ if(!isAdministrator()||$('adminDefaultCategoriesPanel').hidden)return;
  const groups=catalogReady?Object.entries(catalogRows.reduce((acc,x)=>{(acc[x.categoria]??=[]).push(x.nombre);return acc;},{})):Object.entries(initial);
  renderCatalogList($('catalogItems'),$('catalogSearch'),groups,catalogOpen);
  if($('freshCatalogItems')){
