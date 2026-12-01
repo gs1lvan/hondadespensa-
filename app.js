@@ -2247,7 +2247,10 @@ pantryStyle.textContent=`
 .pantry-chooser .pantry-create { display:block; width:auto; margin:18px auto 0 }
 .pantry-create-dialog { width:min(440px, calc(100% - 28px)); max-height:calc(100dvh - 32px); overflow:auto; padding:18px; border:1px solid var(--theme-edge,#76a4c1); border-radius:18px; background:var(--control-surface,#0b2940); color:var(--control-ink,#fff1ce) }
 .pantry-create-dialog::backdrop { background:#03101cba }
-.pantry-create-notice { margin:0 0 16px; padding:12px; border:1px solid var(--theme-edge,#76a4c1); border-radius:10px; background:var(--control-raised,#133950); font-size:1rem; line-height:1.5 }
+.pantry-create-notice { margin:0; padding:18px; border:1px solid var(--theme-edge,#76a4c1); border-radius:10px; background:var(--control-raised,#133950) }
+.pantry-create-notice p { margin:0; font-size:1.125rem; line-height:1.6 }
+.pantry-chooser .pantry-create-continue { display:block; min-height:44px; margin:18px 0 0; text-align:center; font-size:1rem }
+.pantry-create-dialog :is(.pantry-icon-options,.pantry-create-notice)[hidden] { display:none }
 .pantry-create-dialog .pantry-create-close { position:absolute; inset-block-start:6px; inset-inline-end:6px; display:flex; align-items:center; justify-content:center; width:44px; height:44px; margin:0; padding:0; background:none; border:0; box-shadow:none; font:24px/1 system-ui }
 .pantry-create-dialog [role=status] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 .pantry-create-progress { display:grid; gap:8px; margin-block-start:14px }
@@ -2435,12 +2438,14 @@ function choosePantry(keepBackground=false,recordHistory=true){
  const dialog=document.createElement('dialog');
  dialog.className='pantry-create-dialog';
  dialog.setAttribute('aria-labelledby','pantry-create-title');
- dialog.setAttribute('aria-describedby','pantry-create-notice');
  dialog.innerHTML=`
   <h2 id="pantry-create-title">Crear despensa</h2>
   <button class="pantry-create-close" type="button" aria-label="Cancelar">×</button>
-  <p id="pantry-create-notice" class="pantry-create-notice">Por defecto se creará vacía.</p>
   <fieldset class="pantry-icon-options"><legend>Tipo de despensa</legend></fieldset>
+  <div class="pantry-create-notice" hidden>
+   <p id="pantry-create-notice">Por defecto esta despensa se creará vacía así que tendrás que añadir los alimentos que tengas o que vayas a comprar</p>
+   <button class="pantry-create-continue" type="button">Seguir</button>
+  </div>
   <div class="pantry-create-progress" hidden>
    <label for="pantry-loading-bar">Cargando alimentos en despensa</label>
    <progress id="pantry-loading-bar"></progress>
@@ -2448,11 +2453,14 @@ function choosePantry(keepBackground=false,recordHistory=true){
   <p class="hint" role="status"></p>
   <p class="hint" role="alert" hidden></p>`;
  const iconOptions=dialog.querySelector('fieldset');
+ const notice=dialog.querySelector('.pantry-create-notice');
+ const next=dialog.querySelector('.pantry-create-continue');
  const cancel=dialog.querySelector('.pantry-create-close');
  const loading=dialog.querySelector('.pantry-create-progress');
  const status=dialog.querySelector('[role="status"]');
  const feedback=dialog.querySelector('[role="alert"]');
  let creating=false;
+ let selectedPantry=null;
  for(const [key,title,src] of pantryIcons){
   const button=document.createElement('button');
   button.type='button';
@@ -2464,22 +2472,39 @@ function choosePantry(keepBackground=false,recordHistory=true){
   image.src=src;
   image.alt='';
   button.append(image,title);
-  button.onclick=()=>createPantry(key,title,button);
+  button.onclick=()=>{
+   if(creating||!dialog.open)return;
+   selectedPantry={icono:key,nombre:title,button};
+   iconOptions.hidden=true;
+   notice.hidden=false;
+   dialog.querySelector('h2').textContent='Antes de continuar';
+   dialog.setAttribute('aria-describedby','pantry-create-notice');
+   next.focus();
+  };
   iconOptions.append(button);
  }
  create.onclick=()=>{
+  selectedPantry=null;
+  iconOptions.hidden=false;
+  notice.hidden=true;
+  dialog.querySelector('h2').textContent='Crear despensa';
+  dialog.removeAttribute('aria-describedby');
   feedback.hidden=true;
   feedback.textContent='';
   dialog.showModal();
+ };
+ next.onclick=()=>{
+  if(!selectedPantry||notice.hidden)return;
+  return createPantry(selectedPantry.icono,selectedPantry.nombre,selectedPantry.button);
  };
  cancel.onclick=()=>{if(!creating)dialog.close();};
  dialog.addEventListener('cancel',event=>{if(creating)event.preventDefault();});
  async function createPantry(icono,nombre,button){
   const current=session;
-  if(creating||!current||!dialog.open)return;
+  if(creating||!current||!dialog.open||notice.hidden)return;
   creating=true;
   button.dataset.creating='';
-  iconOptions.disabled=cancel.disabled=true;
+  iconOptions.disabled=cancel.disabled=next.disabled=true;
   feedback.hidden=true;
   feedback.textContent='';
   loading.hidden=false;
@@ -2502,11 +2527,11 @@ function choosePantry(keepBackground=false,recordHistory=true){
    return;
   }finally{
    creating=false;
-   iconOptions.disabled=cancel.disabled=false;
+   iconOptions.disabled=cancel.disabled=next.disabled=false;
    delete button.dataset.creating;
    loading.hidden=true;
    status.textContent='';
-   if(!feedback.hidden&&dialog.open)button.focus();
+   if(!feedback.hidden&&dialog.open)next.focus();
   }
   if(session!==current)return;
   const pantry={id,nombre,icono};
