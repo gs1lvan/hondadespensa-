@@ -2695,6 +2695,33 @@ const deletePantryStatus=deletePantrySection.querySelector('[role="status"]');
 function canManagePantry(pantry){
  return !pantrySystemKey(pantry)||isAdministrator();
 }
+function confirmPantryRemoval(pantry,protectedState){
+ const dialog=document.createElement('dialog');
+ dialog.className='pantry-removal-dialog';
+ dialog.setAttribute('role','alertdialog');
+ dialog.setAttribute('aria-labelledby','pantry-removal-title');
+ dialog.setAttribute('aria-describedby','pantry-removal-question pantry-removal-details pantry-removal-warning');
+ dialog.innerHTML=`
+  <h2 id="pantry-removal-title">Eliminar despensa</h2>
+  <p id="pantry-removal-question"></p>
+  <p id="pantry-removal-details">Se borrarán sus alimentos y categorías.</p>
+  <p id="pantry-removal-warning">Esta acción es definitiva.</p>
+  <form method="dialog" class="pantry-removal-actions">
+   <button class="secondary" value="cancel" autofocus>Cancelar</button>
+   <button class="danger" value="delete">Eliminar despensa</button>
+  </form>`;
+ const action=protectedState?'Quitar la protección y eliminar':'Eliminar';
+ dialog.querySelector('#pantry-removal-question').textContent='¿'+action+' «'+pantry.nombre+'»?';
+ return new Promise(resolve=>{
+  dialog.addEventListener('close',()=>{
+   const accepted=dialog.returnValue==='delete';
+   dialog.remove();
+   resolve(accepted);
+  },{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+ });
+}
 let removingPantry=false;
 async function removePantry(pantry,button,status){
  const current=session;
@@ -2721,8 +2748,7 @@ async function removePantry(pantry,button,status){
    return;
   }
   status.textContent='';
-  const action=protectedState?'Quitar la protección y eliminar':'Eliminar';
-  if(!confirm('¿'+action+' «'+pantry.nombre+'»? Se borrarán sus alimentos y categorías. Esta acción es definitiva.'))return;
+  if(!await confirmPantryRemoval(pantry,protectedState)||session!==current)return;
   status.textContent='Eliminando despensa…';
   if(protectedState){
    const {data,error}=await db.rpc('proteccion_borrado_despensa',{p_despensa_id:pantry.id,p_proteger:false});

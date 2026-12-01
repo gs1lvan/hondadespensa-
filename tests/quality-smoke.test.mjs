@@ -216,6 +216,50 @@ test('el borrado de categoría incluye alimentos con confirmación y respeta la 
  }
 });
 
+test('el borrado de despensa espera la confirmación y conserva la protección al cancelar o fallar', async()=>{
+ const js=read('app.js');
+ const start=js.indexOf('let removingPantry=false;');
+ const end=js.indexOf('deletePantryButton.onclick=',start);
+ const make=new Function('scope','with(scope){'+js.slice(start,end)+';return removePantry;}');
+ for(const scenario of ['cancel','accept','session-change','delete-error']){
+  const calls=[];
+  let answer;
+  const confirmation=new Promise(resolve=>{answer=resolve;});
+  const pantry={id:'p1',nombre:'Mochila'},button={disabled:false,isConnected:true,focus(){}},status={textContent:''};
+  const scope={
+   session:{user:{id:'test'}},canManagePantry:()=>true,
+   pantryChooser:{inert:false,hidden:false,contains:()=>true},
+   confirmPantryRemoval:(target,protectedState)=>{
+    assert.equal(target,pantry);assert.equal(protectedState,true);return confirmation;
+   },
+   db:{rpc:async(name,params)=>{
+    calls.push({name,params});
+    if(name==='proteccion_borrado_despensa')return {data:params.p_proteger??true,error:null};
+    return {error:scenario==='delete-error'?new Error('Prueba'):null};
+   }},
+   pantryReloadSelection:()=>{},signedIn:async()=>{}
+  };
+  const pending=make(scope)(pantry,button,status);
+  await Promise.resolve();
+  assert.equal(calls.length,1,'Antes de confirmar solo se debe consultar la protección');
+  assert.equal(calls[0].params.p_proteger,null);
+  if(scenario==='session-change')scope.session={user:{id:'other'}};
+  answer(scenario!=='cancel');
+  await pending;
+  const mutations=calls.filter(call=>call.params.p_proteger!==null);
+  if(scenario==='cancel'||scenario==='session-change')assert.equal(mutations.length,0);
+  else{
+   assert.deepEqual(mutations.map(call=>call.name),scenario==='delete-error'
+    ?['proteccion_borrado_despensa','eliminar_despensa_personal','proteccion_borrado_despensa']
+    :['proteccion_borrado_despensa','eliminar_despensa_personal']);
+   assert.equal(mutations[0].params.p_proteger,false);
+   if(scenario==='delete-error')assert.equal(mutations.at(-1).params.p_proteger,true);
+  }
+  assert.equal(button.disabled,false);
+  assert.equal(scope.pantryChooser.inert,false);
+ }
+});
+
 test('los grupos de alimentos tienen una casilla Todos junto al ojito', () => {
   const js=read('app.js');
   assert.match(js,/admin-category-all admin-group-all/);
