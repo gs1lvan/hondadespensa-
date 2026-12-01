@@ -2247,6 +2247,7 @@ pantryStyle.textContent=`
 .pantry-chooser .pantry-create { display:block; width:auto; margin:18px auto 0 }
 .pantry-create-dialog { width:min(440px, calc(100% - 28px)); max-height:calc(100dvh - 32px); overflow:auto; padding:18px; border:1px solid var(--theme-edge,#76a4c1); border-radius:18px; background:var(--control-surface,#0b2940); color:var(--control-ink,#fff1ce) }
 .pantry-create-dialog::backdrop { background:#03101cba }
+.pantry-create-notice { margin:0 0 16px; padding:12px; border:1px solid var(--theme-edge,#76a4c1); border-radius:10px; background:var(--control-raised,#133950); font-size:1rem; line-height:1.5 }
 .pantry-create-dialog .pantry-create-close { position:absolute; inset-block-start:6px; inset-inline-end:6px; display:flex; align-items:center; justify-content:center; width:44px; height:44px; margin:0; padding:0; background:none; border:0; box-shadow:none; font:24px/1 system-ui }
 .pantry-create-dialog [role=status] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 .pantry-create-progress { display:grid; gap:8px; margin-block-start:14px }
@@ -2434,9 +2435,11 @@ function choosePantry(keepBackground=false,recordHistory=true){
  const dialog=document.createElement('dialog');
  dialog.className='pantry-create-dialog';
  dialog.setAttribute('aria-labelledby','pantry-create-title');
+ dialog.setAttribute('aria-describedby','pantry-create-notice');
  dialog.innerHTML=`
   <h2 id="pantry-create-title">Crear despensa</h2>
   <button class="pantry-create-close" type="button" aria-label="Cancelar">×</button>
+  <p id="pantry-create-notice" class="pantry-create-notice">Por defecto se creará vacía.</p>
   <fieldset class="pantry-icon-options"><legend>Tipo de despensa</legend></fieldset>
   <div class="pantry-create-progress" hidden>
    <label for="pantry-loading-bar">Cargando alimentos en despensa</label>
