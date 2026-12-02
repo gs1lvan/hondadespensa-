@@ -2427,7 +2427,7 @@ function choosePantry(keepBackground=false,recordHistory=true){
   <button class="pantry-create-close" type="button" aria-label="Cancelar">×</button>
   <fieldset class="pantry-icon-options"><legend>Tipo de despensa</legend></fieldset>
   <div class="pantry-create-notice" hidden>
-   <p id="pantry-create-notice">Esta despensa se creará con todas las categorías, pero sin alimentos. Tendrás que añadir los alimentos que tengas o que vayas a comprar desde Administrar categorías.</p>
+   <p id="pantry-create-notice">Esta despensa se creará con todas las categorías y todos los alimentos. Las casillas «Ya tengo» estarán desmarcadas para que marques los alimentos que ya tengas.</p>
    <button class="pantry-create-continue" type="button">Seguir</button>
   </div>
   <div class="pantry-create-progress" hidden>
@@ -2494,7 +2494,9 @@ function choosePantry(keepBackground=false,recordHistory=true){
   loading.hidden=false;
   status.textContent=loading.querySelector('label').textContent;
   const params={
-   p_nombre:nombre,p_icono:icono,p_cargar_catalogo:false,p_frescos:[]
+   p_nombre:nombre,p_icono:icono,p_cargar_catalogo:true,
+   p_frescos:Object.entries(freshCatalogGroups).flatMap(([categoria,names])=>
+    names.map(nombre=>({categoria,nombre,icono:suggestedCategoryIcon(categoria)})))
   };
   let id;
   try{
@@ -2519,42 +2521,11 @@ function choosePantry(keepBackground=false,recordHistory=true){
   const pantry={id,nombre,icono};
   availablePantries.push(pantry);
   dialog.close();
-  await openPantry(pantry);
+  const ready=await openPantry(pantry);
+  if(ready&&session===current&&activePantry===pantry)showPantryReadyNotice(pantry,current);
  }
  pantryChooser.append(create,dialog);
  heading.focus();
-}
-function initialPantryCategoryRows(pantryId){
- const categories=new Map();
- const dryNames=catalogRows.length?catalogRows.map(row=>row.categoria):Object.keys(initial);
- for(const [group,names] of [['secos',dryNames],['frescos',Object.keys(freshCatalogGroups)]]){
-  for(const name of names){
-   const nombre=bareCategory(name),key=categoryIdentity(nombre);
-   if(!key)continue;
-   const row={despensa_id:pantryId,nombre,icono:suggestedCategoryIcon(name)};
-   if(catalogSchemaAvailable!==false)row.grupo_catalogo=group;
-   categories.set(key,row);
-  }
- }
- return [...categories.values()];
-}
-async function initializeEmptyPantryCategories(pantry,account){
- const isCurrent=()=>session===account&&activePantry===pantry;
- if(!isCurrent())return false;
- const [categories,foods]=await Promise.all([
-  readPantryCategoriesPage(pantry.id),
-  db.from('alimentos').select('id').eq('despensa_id',pantry.id).range(0,0)
- ]);
- if(!isCurrent())return false;
- if(categories.error||foods.error)throw categories.error??foods.error;
- // Solo se prepara una despensa sin categorías ni alimentos; nunca se rellena una ya configurada.
- if(categories.data.length||foods.data.length)return false;
- const rows=initialPantryCategoryRows(pantry.id);
- if(!rows.length)return false;
- const {error}=await db.from('categorias_despensa').insert(rows);
- // Otra sesión puede haber preparado la misma despensa mientras consultábamos.
- if(error&&error.code!=='23505')throw error;
- return isCurrent();
 }
 let pantryReadyDialog=null;
 function showPantryReadyNotice(pantry,account){
@@ -2568,7 +2539,7 @@ function showPantryReadyNotice(pantry,account){
  dialog.innerHTML=`
   <h2 id="pantry-ready-title">Tu despensa está lista</h2>
   <div class="pantry-create-notice">
-   <p id="pantry-ready-message">Ya tienes todas las categorías de alimentos secos y frescos, sin alimentos dentro. Para añadir los que tengas o vayas a comprar, entra en Administrar categorías.</p>
+   <p id="pantry-ready-message">Ya tienes todas las categorías y todos los alimentos secos y frescos. Las casillas «Ya tengo» están desmarcadas. Marca los alimentos que ya tengas; los demás quedarán como pendientes de compra.</p>
    <button class="pantry-create-continue" type="button" autofocus>Siguiente</button>
   </div>`;
  dialog.querySelector('button').onclick=()=>dialog.close('next');
@@ -2622,25 +2593,10 @@ async function openPantry(pantry,recordHistory=true){
  adminMode=false;
  showApp(true);
  render();
- let categoriesPrepared=false;
  const refreshed=await refresh();
- if(refreshed&&session===account&&activePantry===pantry&&!data.length&&!pantryCategoryByName.size){
-  try{
-   if(await initializeEmptyPantryCategories(pantry,account)){
-    const ready=await refresh();
-    categoriesPrepared=!!ready&&pantryCategoryByName.size>0&&!data.length;
-   }
-  }catch(error){
-   if(session===account&&activePantry===pantry){
-    const message=document.createElement('p');message.className='empty';message.setAttribute('role','status');
-    message.textContent='No se pudieron preparar las categorías. Vuelve a abrir la despensa para intentarlo de nuevo.';
-    $('categoryList').append(message);
-   }
-  }
- }
  if(session!==account||activePantry!==pantry)return;
  syncAdminControls();
- if(categoriesPrepared)showPantryReadyNotice(pantry,account);
+ return refreshed===true;
 }
 function updatePantrySwitchLabel(){
  if(!activePantry)return;

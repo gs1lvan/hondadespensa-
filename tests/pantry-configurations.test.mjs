@@ -105,50 +105,35 @@ test('guardar una configuración incluye también los alimentos que no están ma
  assert.deepEqual(fixture().normalizePantryConfiguration(JSON.parse(JSON.stringify(source))),source);
 });
 
-const initializationSource=js.slice(js.indexOf('function initialPantryCategoryRows('),js.indexOf('async function openPantry('));
-const makeInitializer=new Function('scope','with(scope){'+initializationSource+';return {initialPantryCategoryRows,initializeEmptyPantryCategories};}');
-function emptyPantryFixture(){
- const f=fixture();f.categories.length=0;f.foods.splice(0,1);
- Object.assign(f.scope,{
-  initial:{'🥫 Conservas':['Atún'],'Arroz y pasta':['Arroz']},
-  catalogRows:[],freshCatalogGroups:{Frutas:['Manzana'],Verduras:['Zanahoria']},
-  bareCategory:value=>value.replace(/^[^\p{L}\p{N}]+/u,'').trim()
- });
- return {...f,...makeInitializer(f.scope)};
-}
-
-test('una despensa totalmente vacía recibe todas las categorías de secos y frescos sin alimentos',async()=>{
- const f=emptyPantryFixture(),account=f.scope.session;
- assert.equal(await f.initializeEmptyPantryCategories(f.scope.activePantry,account),true);
- assert.deepEqual(f.categories.map(category=>category.nombre),['Conservas','Arroz y pasta','Frutas','Verduras']);
- assert.ok(f.categories.every(category=>category.despensa_id==='p1'));
- assert.deepEqual(f.categories.map(category=>category.grupo_catalogo),['secos','secos','frescos','frescos']);
- assert.ok(f.mutations.every(change=>change.table==='categorias_despensa'),'No insertar alimentos');
- assert.equal(f.foods.filter(food=>food.despensa_id==='p1').length,0);
- assert.equal(await f.initializeEmptyPantryCategories(f.scope.activePantry,account),false);
- assert.equal(f.categories.length,4,'Reabrir la despensa no duplica categorías');
-});
-
-test('las categorías iniciales usan el catálogo actual y no repiten nombres de secos y frescos',()=>{
- const f=emptyPantryFixture();
- f.scope.catalogRows=[{categoria:'Bebidas'},{categoria:'Bebidas'},{categoria:'🍎 Frutas'}];
- const rows=f.initialPantryCategoryRows('p1');
- assert.deepEqual(rows.map(category=>category.nombre),['Bebidas','Frutas','Verduras']);
- assert.equal(rows.find(category=>category.nombre==='Frutas').grupo_catalogo,'frescos');
-});
-
-test('la inicialización conserva las despensas con categorías o alimentos y respeta cambios de sesión',async()=>{
- for(const existing of ['category','food','session']){
-  const f=emptyPantryFixture(),account=f.scope.session;
-  if(existing==='category')f.categories.push({id:'c-custom',nombre:'Mi categoría',despensa_id:'p1'});
-  if(existing==='food')f.foods.push({id:'f-custom',nombre:'Mi alimento',despensa_id:'p1'});
-  if(existing==='session')f.changeSessionOnRead();
-  assert.equal(await f.initializeEmptyPantryCategories(f.scope.activePantry,account),false);
-  assert.equal(f.mutations.length,0);
- }
-});
-
 const noticeSource=js.slice(js.indexOf('let pantryReadyDialog=null;'),js.indexOf('async function openPantry('));
+const creationSource=js.slice(js.indexOf(' async function createPantry(icono,nombre,button){'),js.indexOf(' pantryChooser.append(create,dialog);'));
+test('crear una despensa pide todos los alimentos y muestra Siguiente al terminar, sin duplicar el alta',async()=>{
+ const calls=[],pantries=[],account={user:{id:'u1'}},button={dataset:{}};
+ let finish;
+ const scope={
+  session:account,creating:false,dialog:{open:true,close(){this.open=false;}},notice:{hidden:false},
+  iconOptions:{},cancel:{},next:{},feedback:{hidden:true},status:{},
+  loading:{querySelector:()=>({textContent:'Creando despensa'})},
+  freshCatalogGroups:{Frutas:['Manzana','Pera'],Huevos:['Huevos de gallina']},suggestedCategoryIcon:()=> '🍎',
+  availablePantries:pantries,activePantry:null,
+  db:{rpc(name,params){calls.push({name,params});return new Promise(resolve=>{finish=resolve;});}},
+  openPantry:async pantry=>{scope.activePantry=pantry;return true;},
+  showPantryReadyNotice:(pantry,current)=>calls.push({notice:pantry,account:current})
+ };
+ const create=new Function('scope','with(scope){'+creationSource+';return createPantry;}')(scope);
+ const pending=create('camper','Camper',button);
+ await create('camper','Camper',button);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].name,'crear_despensa_personal');
+ assert.equal(calls[0].params.p_cargar_catalogo,true);
+ assert.deepEqual(calls[0].params.p_frescos.map(food=>food.nombre),['Manzana','Pera','Huevos de gallina']);
+ assert.equal(scope.next.disabled,true);
+ finish({data:'pantry-new',error:null});await pending;
+ assert.equal(pantries.length,1);
+ assert.equal(calls[1].notice.id,'pantry-new');
+ assert.equal(calls[1].account,account);
+});
+
 function noticeFixture(){
  const children=[],account={user:{id:'u1'}},pantry={id:'p1'};
  const scope={session:account,activePantry:pantry,document:{
