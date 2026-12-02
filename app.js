@@ -2200,7 +2200,7 @@ async function refresh(){
  $('status').hidden=$('migration').hidden;
  return true;
 }
-let activePantry=null, availablePantries=[];
+let activePantry=null, availablePantries=[], pantryCreationDialog=null;
 const pantryChooser=document.createElement('section');
 pantryChooser.hidden=true;
 pantryChooser.setAttribute('aria-label','Elige tu despensa');
@@ -2228,18 +2228,19 @@ pantryStyle.textContent=`
 .pantry-chooser .pantry-create { display:block; width:auto; margin:18px auto 0 }
 .pantry-create-dialog { width:min(440px, calc(100% - 28px)); max-height:calc(100dvh - 32px); overflow:auto; padding:18px; border:1px solid var(--theme-edge,#76a4c1); border-radius:18px; background:var(--control-surface,#0b2940); color:var(--control-ink,#fff1ce) }
 .pantry-create-dialog::backdrop { background:#03101cba }
-.pantry-ready-dialog { font-family:Georgia,serif }
-.pantry-ready-dialog h2 { margin:0 0 18px; font-size:clamp(24px,6vw,30px); line-height:1.2 }
+.pantry-create-dialog { font-family:Georgia,serif }
+.pantry-create-step { margin:0 40px 8px 0; font-size:.875rem }
+.pantry-create-dialog h2 { margin:0 0 18px; font-size:clamp(24px,6vw,30px); line-height:1.2 }
 .pantry-create-notice { margin:0; padding:18px; border:1px solid var(--theme-edge,#76a4c1); border-radius:10px; background:var(--control-raised,#133950) }
 .pantry-create-notice p { margin:0; font-size:1.125rem; line-height:1.6 }
-.pantry-chooser .pantry-create-continue, .pantry-ready-dialog .pantry-create-continue { display:block; min-height:44px; margin:18px 0 0; text-align:center; font-size:1rem }
+.pantry-create-dialog .pantry-create-continue { display:block; width:100%; min-height:44px; margin:18px 0 0; text-align:center; font-size:1rem }
 .pantry-create-dialog :is(.pantry-icon-options,.pantry-create-notice)[hidden] { display:none }
 .pantry-create-dialog .pantry-create-close { position:absolute; inset-block-start:6px; inset-inline-end:6px; display:flex; align-items:center; justify-content:center; width:44px; height:44px; margin:0; padding:0; background:none; border:0; box-shadow:none; font:24px/1 system-ui }
 .pantry-create-dialog [role=status] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 .pantry-create-progress { display:grid; gap:8px; margin-block-start:14px }
 .pantry-create-progress progress { width:100%; accent-color:var(--theme-accent,#76a4c1) }
 .pantry-icon-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; border:1px solid var(--theme-edge,#76a4c1); border-radius:12px; padding:8px }
-.pantry-chooser .pantry-icon-options button { display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; align-content:center; gap:4px; min-height:96px; margin:0; text-align:center; border:1px solid transparent; border-radius:8px; padding:4px }
+.pantry-create-dialog .pantry-icon-options button { display:grid; width:100%; background:var(--control-surface,#0b2940); color:var(--control-ink,#fff1ce); grid-template-columns:minmax(0,1fr); justify-items:center; align-content:center; gap:4px; min-height:96px; margin:0; text-align:center; border:1px solid transparent; border-radius:8px; padding:4px }
 .pantry-icon-options button[data-creating] { border-color:var(--theme-edge,#ffdda2); background:var(--control-raised,#133950) }
 .pantry-icon-options img { width:74px; height:64px; object-fit:contain }
 .pantry-chooser button { display:grid; grid-template-columns:minmax(84px,34%) 1fr auto; gap:12px; align-items:center; width:100%; margin-bottom:14px; padding:9px 13px; background:var(--control-surface,#0b2940); color:var(--control-ink,#fff1ce); border:1px solid var(--theme-edge,#76a4c1); border-radius:18px; text-align:left }
@@ -2364,8 +2365,10 @@ window.addEventListener('popstate',event=>{
 });
 
 function choosePantry(keepBackground=false,recordHistory=true){
- pantryReadyDialog?.close();
  if(recordHistory&&activePantry&&(savingViewStyle||savingIconFamily||$('alternateHome').disabled))return;
+ pantryCreationDialog?.close();
+ pantryCreationDialog?.remove();
+ pantryCreationDialog=null;
  if(recordHistory)writePantryHistory('chooser');
  if(!activePantry&&keepBackground!==true){
   const preferences=session?.user?.user_metadata;
@@ -2415,6 +2418,10 @@ function choosePantry(keepBackground=false,recordHistory=true){
    pantryChooser.append(row);
   }else pantryChooser.append(card);
  }
+ pantryChooser.append(mountPantryCreation());
+ heading.focus();
+}
+function mountPantryCreation(){
  const create=document.createElement('button');
  create.type='button';
  create.className='pantry-create';
@@ -2423,6 +2430,7 @@ function choosePantry(keepBackground=false,recordHistory=true){
  dialog.className='pantry-create-dialog';
  dialog.setAttribute('aria-labelledby','pantry-create-title');
  dialog.innerHTML=`
+  <p class="pantry-create-step" aria-live="polite"></p>
   <h2 id="pantry-create-title">Crear despensa</h2>
   <button class="pantry-create-close" type="button" aria-label="Cancelar">×</button>
   <fieldset class="pantry-icon-options"><legend>Tipo de despensa</legend></fieldset>
@@ -2431,135 +2439,125 @@ function choosePantry(keepBackground=false,recordHistory=true){
    <button class="pantry-create-continue" type="button">Seguir</button>
   </div>
   <div class="pantry-create-progress" hidden>
-   <label for="pantry-loading-bar">Creando despensa</label>
+   <label id="pantry-loading-label" for="pantry-loading-bar">Creando despensa</label>
    <progress id="pantry-loading-bar"></progress>
   </div>
   <p class="hint" role="status"></p>
   <p class="hint" role="alert" hidden></p>`;
+ const title=dialog.querySelector('h2');
+ const stepLabel=dialog.querySelector('.pantry-create-step');
  const iconOptions=dialog.querySelector('fieldset');
  const notice=dialog.querySelector('.pantry-create-notice');
+ const message=dialog.querySelector('#pantry-create-notice');
+ const introduction=message.textContent;
  const next=dialog.querySelector('.pantry-create-continue');
  const cancel=dialog.querySelector('.pantry-create-close');
  const loading=dialog.querySelector('.pantry-create-progress');
  const status=dialog.querySelector('[role="status"]');
  const feedback=dialog.querySelector('[role="alert"]');
- let creating=false;
- let selectedPantry=null;
- for(const [key,title,src] of pantryIcons){
+ let creationStep='choose',selectedPantry=null,createdPantry=null,creationAccount=null;
+ const canCancel=()=>creationStep==='choose'||creationStep==='notice';
+ function setCreationStep(step){
+  creationStep=step;
+  dialog.dataset.step=step;
+  iconOptions.hidden=step!=='choose';
+  notice.hidden=step==='choose'||step==='creating';
+  loading.hidden=step!=='creating';
+  iconOptions.disabled=cancel.disabled=next.disabled=step==='creating';
+  cancel.hidden=step==='ready'||step==='load-error';
+  const titles={choose:'Crear despensa',notice:'Antes de continuar',creating:'Preparando tu despensa',ready:'Tu despensa está lista','load-error':'No se pudo abrir la despensa'};
+  const numbers={choose:1,notice:2,creating:3,ready:4,'load-error':3};
+  title.textContent=titles[step];
+  stepLabel.textContent='Paso '+numbers[step]+' de 4';
+  next.textContent=step==='ready'?'Siguiente':step==='load-error'?'Reintentar':'Seguir';
+  message.textContent=step==='ready'
+   ?'Ya tienes todas las categorías y todos los alimentos secos y frescos. Las casillas «Ya tengo» están desmarcadas. Marca los alimentos que ya tengas; los demás quedarán como pendientes de compra.'
+   :step==='load-error'?'La despensa ya está creada. Pulsa Reintentar para abrirla.':introduction;
+  status.textContent=step==='creating'?'Creando despensa…':'';
+  dialog.setAttribute('closedby',canCancel()?'closerequest':'none');
+  dialog.setAttribute('aria-busy',String(step==='creating'));
+  if(step==='choose')dialog.removeAttribute('aria-describedby');
+  else dialog.setAttribute('aria-describedby',step==='creating'?'pantry-loading-label':'pantry-create-notice');
+  if(dialog.open&&!notice.hidden)next.focus();
+ }
+ for(const [key,name,src] of pantryIcons){
   const button=document.createElement('button');
   button.type='button';
   button.disabled=key==='casa'||availablePantries.some(pantry=>
-   (key==='playa'&&pantrySystemKey(pantry)==='playa')||
-   folded(pantry.nombre)===folded(title)
+   (key==='playa'&&pantrySystemKey(pantry)==='playa')||folded(pantry.nombre)===folded(name)
   );
-  const image=document.createElement('img');
-  image.src=src;
-  image.alt='';
-  button.append(image,title);
+  const image=document.createElement('img');image.src=src;image.alt='';
+  button.append(image,name);
   button.onclick=()=>{
-   if(creating||!dialog.open)return;
-   selectedPantry={icono:key,nombre:title,button};
-   iconOptions.hidden=true;
-   notice.hidden=false;
-   dialog.querySelector('h2').textContent='Antes de continuar';
-   dialog.setAttribute('aria-describedby','pantry-create-notice');
-   next.focus();
+   if(creationStep!=='choose'||!dialog.open||button.disabled)return;
+   selectedPantry={icono:key,nombre:name};
+   setCreationStep('notice');
   };
   iconOptions.append(button);
  }
  create.onclick=()=>{
-  selectedPantry=null;
-  iconOptions.hidden=false;
-  notice.hidden=true;
-  dialog.querySelector('h2').textContent='Crear despensa';
-  dialog.removeAttribute('aria-describedby');
-  feedback.hidden=true;
-  feedback.textContent='';
+  if(dialog.open)return;
+  selectedPantry=createdPantry=creationAccount=null;
+  feedback.hidden=true;feedback.textContent='';
+  setCreationStep('choose');
   dialog.showModal();
  };
  next.onclick=()=>{
-  if(!selectedPantry||notice.hidden)return;
-  return createPantry(selectedPantry.icono,selectedPantry.nombre,selectedPantry.button);
+  if(!dialog.open)return;
+  if(creationStep==='ready'){dialog.close('next');return;}
+  if(creationStep==='load-error')return loadCreatedPantry();
+  if(creationStep==='notice'&&selectedPantry)return createPantry();
  };
- cancel.onclick=()=>{if(!creating)dialog.close();};
- dialog.addEventListener('cancel',event=>{if(creating)event.preventDefault();});
- async function createPantry(icono,nombre,button){
+ cancel.onclick=()=>{if(canCancel())dialog.close();};
+ dialog.addEventListener('cancel',event=>{if(!canCancel())event.preventDefault();});
+ dialog.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!canCancel()){event.preventDefault();event.stopPropagation();}
+ });
+ async function createPantry(){
   const current=session;
-  if(creating||!current||!dialog.open||notice.hidden)return;
-  creating=true;
-  button.dataset.creating='';
-  iconOptions.disabled=cancel.disabled=next.disabled=true;
-  feedback.hidden=true;
-  feedback.textContent='';
-  loading.hidden=false;
-  status.textContent=loading.querySelector('label').textContent;
+  if(creationStep!=='notice'||!selectedPantry||!current||!dialog.open)return;
+  creationAccount=current;
+  setCreationStep('creating');
+  feedback.hidden=true;feedback.textContent='';
   const params={
-   p_nombre:nombre,p_icono:icono,p_cargar_catalogo:true,
+   p_nombre:selectedPantry.nombre,p_icono:selectedPantry.icono,p_cargar_catalogo:true,
    p_frescos:Object.entries(freshCatalogGroups).flatMap(([categoria,names])=>
     names.map(nombre=>({categoria,nombre,icono:suggestedCategoryIcon(categoria)})))
   };
-  let id;
   try{
-   const {data,error}=await db.rpc('crear_despensa_personal',params);
+   const {data:id,error}=await db.rpc('crear_despensa_personal',params);
    if(error)throw error;
-   id=data;
+   if(session!==current||!dialog.open)return;
+   createdPantry={id,...selectedPantry};
+   availablePantries.push(createdPantry);
   }catch{
-   if(session===current){
-    feedback.hidden=false;
-    feedback.textContent='No se pudo crear la despensa. Inténtalo de nuevo.';
+   if(session===current&&dialog.open){
+    setCreationStep('notice');
+    feedback.hidden=false;feedback.textContent='No se pudo crear la despensa. Inténtalo de nuevo.';
    }
    return;
-  }finally{
-   creating=false;
-   iconOptions.disabled=cancel.disabled=next.disabled=false;
-   delete button.dataset.creating;
-   loading.hidden=true;
-   status.textContent='';
-   if(!feedback.hidden&&dialog.open)next.focus();
   }
-  if(session!==current)return;
-  const pantry={id,nombre,icono};
-  availablePantries.push(pantry);
-  dialog.close();
-  const ready=await openPantry(pantry);
-  if(ready&&session===current&&activePantry===pantry)showPantryReadyNotice(pantry,current);
+  await loadCreatedPantry();
  }
- pantryChooser.append(create,dialog);
- heading.focus();
-}
-let pantryReadyDialog=null;
-function showPantryReadyNotice(pantry,account){
- if(session!==account||activePantry!==pantry)return Promise.resolve(false);
- pantryReadyDialog?.close();
- const dialog=document.createElement('dialog');
- dialog.className='pantry-create-dialog pantry-ready-dialog';
- dialog.setAttribute('closedby','none');
- dialog.setAttribute('aria-labelledby','pantry-ready-title');
- dialog.setAttribute('aria-describedby','pantry-ready-message');
- dialog.innerHTML=`
-  <h2 id="pantry-ready-title">Tu despensa está lista</h2>
-  <div class="pantry-create-notice">
-   <p id="pantry-ready-message">Ya tienes todas las categorías y todos los alimentos secos y frescos. Las casillas «Ya tengo» están desmarcadas. Marca los alimentos que ya tengas; los demás quedarán como pendientes de compra.</p>
-   <button class="pantry-create-continue" type="button" autofocus>Siguiente</button>
-  </div>`;
- dialog.querySelector('button').onclick=()=>dialog.close('next');
- dialog.addEventListener('keydown',event=>{
-  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();}
- });
- dialog.addEventListener('cancel',event=>event.preventDefault());
- return new Promise(resolve=>{
-  dialog.addEventListener('close',()=>{
-   if(pantryReadyDialog===dialog)pantryReadyDialog=null;
-   dialog.remove();
-   resolve(dialog.returnValue==='next');
-  },{once:true});
-  document.body.append(dialog);
-  pantryReadyDialog=dialog;
-  dialog.showModal();
- });
+ async function loadCreatedPantry(){
+  if(!createdPantry||session!==creationAccount||!dialog.open)return;
+  setCreationStep('creating');
+  feedback.hidden=true;feedback.textContent='';
+  try{
+   const ready=await openPantry(createdPantry);
+   if(session!==creationAccount||!dialog.open)return;
+   if(!ready||activePantry!==createdPantry)throw new Error('No se pudo cargar la despensa.');
+   setCreationStep('ready');
+  }catch{
+   if(session===creationAccount&&dialog.open)setCreationStep('load-error');
+  }
+ }
+ setCreationStep('choose');
+ document.body.append(dialog);
+ pantryCreationDialog=dialog;
+ return create;
 }
 async function openPantry(pantry,recordHistory=true){
- pantryReadyDialog?.close();
  const account=session;
  if(recordHistory)writePantryHistory('pantry',pantry.id);
  activePantry=pantry;
@@ -2807,7 +2805,9 @@ async function removePantry(pantry,button,status){
 deletePantryButton.onclick=()=>removePantry(activePantry,deletePantryButton,deletePantryStatus);
 
 async function signedIn(currentSession,restorePantry=false){
- pantryReadyDialog?.close();
+ pantryCreationDialog?.close();
+ pantryCreationDialog?.remove();
+ pantryCreationDialog=null;
  session=currentSession;
  $('adminToolsPanel').hidden=!isAdministrator();
  $('savePantryConfigurationSection').hidden=!isAdministrator();

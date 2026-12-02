@@ -105,73 +105,93 @@ test('guardar una configuración incluye también los alimentos que no están ma
  assert.deepEqual(fixture().normalizePantryConfiguration(JSON.parse(JSON.stringify(source))),source);
 });
 
-const noticeSource=js.slice(js.indexOf('let pantryReadyDialog=null;'),js.indexOf('async function openPantry('));
-const creationSource=js.slice(js.indexOf(' async function createPantry(icono,nombre,button){'),js.indexOf(' pantryChooser.append(create,dialog);'));
-test('crear una despensa pide todos los alimentos y muestra Siguiente al terminar, sin duplicar el alta',async()=>{
- const calls=[],pantries=[],account={user:{id:'u1'}},button={dataset:{}};
- let finish;
+const workflowSource=js.slice(js.indexOf('function mountPantryCreation(){'),js.indexOf('async function openPantry('));
+function workflowFixture(){
+ class Element{
+  constructor(){this.children=[];this.nodes=new Map();this.events=new Map();this.attributes={};this.dataset={};this.open=false;this.opens=0;this.closes=0;}
+  set innerHTML(html){this.html=html;const message=html.match(/<p id="pantry-create-notice">([^<]+)<\/p>/);if(message)this.querySelector('#pantry-create-notice').textContent=message[1];}
+  querySelector(selector){if(!this.nodes.has(selector))this.nodes.set(selector,new Element());return this.nodes.get(selector);}
+  append(...children){this.children.push(...children);}
+  setAttribute(name,value){this.attributes[name]=value;}
+  removeAttribute(name){delete this.attributes[name];}
+  addEventListener(name,fn){this.events.set(name,fn);}
+  showModal(){this.open=true;this.opens++;}
+  close(){this.open=false;this.closes++;}
+  focus(){this.focused=true;}
+ }
+ const account={user:{id:'u1'}},calls=[],loads=[],loadResults=[];let finish;
  const scope={
-  session:account,creating:false,dialog:{open:true,close(){this.open=false;}},notice:{hidden:false},
-  iconOptions:{},cancel:{},next:{},feedback:{hidden:true},status:{},
-  loading:{querySelector:()=>({textContent:'Creando despensa'})},
+  session:account,activePantry:null,pantryCreationDialog:null,availablePantries:[],
+  document:{body:new Element(),createElement:()=>new Element()},
+  pantryIcons:[['casa','Casa','casa.png'],['camper','Camper','camper.png']],pantrySystemKey:pantry=>pantry.icono,folded,
   freshCatalogGroups:{Frutas:['Manzana','Pera'],Huevos:['Huevos de gallina']},suggestedCategoryIcon:()=> '🍎',
-  availablePantries:pantries,activePantry:null,
   db:{rpc(name,params){calls.push({name,params});return new Promise(resolve=>{finish=resolve;});}},
-  openPantry:async pantry=>{scope.activePantry=pantry;return true;},
-  showPantryReadyNotice:(pantry,current)=>calls.push({notice:pantry,account:current})
+  openPantry:async pantry=>{loads.push(pantry);scope.activePantry=pantry;return loadResults.length?loadResults.shift():true;}
  };
- const create=new Function('scope','with(scope){'+creationSource+';return createPantry;}')(scope);
- const pending=create('camper','Camper',button);
- await create('camper','Camper',button);
- assert.equal(calls.length,1);
- assert.equal(calls[0].name,'crear_despensa_personal');
- assert.equal(calls[0].params.p_cargar_catalogo,true);
- assert.deepEqual(calls[0].params.p_frescos.map(food=>food.nombre),['Manzana','Pera','Huevos de gallina']);
- assert.equal(scope.next.disabled,true);
- finish({data:'pantry-new',error:null});await pending;
- assert.equal(pantries.length,1);
- assert.equal(calls[1].notice.id,'pantry-new');
- assert.equal(calls[1].account,account);
-});
-
-function noticeFixture(){
- const children=[],account={user:{id:'u1'}},pantry={id:'p1'};
- const scope={session:account,activePantry:pantry,document:{
-  body:{append:dialog=>children.push(dialog)},
-  createElement(){
-   const events=new Map(),button={};
-   return {
-    open:false,returnValue:'',setAttribute(){},querySelector:()=>button,
-    addEventListener:(name,handler)=>events.set(name,handler),
-    showModal(){this.open=true;},
-    close(value=''){this.returnValue=value;this.open=false;events.get('close')();},
-    cancel(event){events.get('cancel')(event);},
-    remove(){children.splice(children.indexOf(this),1);}
-   };
-  }
- }};
- const show=new Function('scope','with(scope){'+noticeSource+';return showPantryReadyNotice;}')(scope);
- return {show,scope,children,account,pantry};
+ const create=new Function('scope','with(scope){'+workflowSource+';return mountPantryCreation();}')(scope);
+ const dialog=scope.pantryCreationDialog;
+ const choose=()=>dialog.querySelector('fieldset').children[1].onclick();
+ const next=()=>dialog.querySelector('.pantry-create-continue').onclick();
+ return {scope,create,dialog,choose,next,calls,loads,loadResults,finish:result=>finish(result)};
 }
 
-test('el segundo aviso permanece abierto hasta pulsar Siguiente y se retira al avanzar',async()=>{
- const f=noticeFixture();
- const pending=f.show(f.pantry,f.account);let settled=false;
- pending.then(()=>{settled=true;});
- await Promise.resolve();
- const dialog=f.children[0];
- assert.equal(settled,false);assert.equal(dialog.open,true);
- assert.match(dialog.innerHTML,/>Siguiente<\/button>/);
+test('la creación avanza en una sola ventana y solo se cierra al pulsar Siguiente',async()=>{
+ const f=workflowFixture();f.create.onclick();
+ assert.equal(f.dialog.dataset.step,'choose');
+ f.choose();assert.equal(f.dialog.dataset.step,'notice');
+ const pending=f.next();
+ assert.equal(f.dialog.dataset.step,'creating');
+ assert.equal(f.dialog.querySelector('.pantry-create-notice').hidden,true);
+ assert.equal(f.dialog.querySelector('.pantry-create-progress').hidden,false);
+ await f.next();assert.equal(f.calls.length,1,'El doble clic no repite el alta');
+ assert.equal(f.calls[0].name,'crear_despensa_personal');
+ assert.equal(f.calls[0].params.p_cargar_catalogo,true);
+ assert.deepEqual(f.calls[0].params.p_frescos.map(food=>food.nombre),['Manzana','Pera','Huevos de gallina']);
+ f.finish({data:'pantry-new',error:null});await pending;
+ assert.equal(f.dialog.dataset.step,'ready');
+ assert.equal(f.dialog.querySelector('.pantry-create-continue').textContent,'Siguiente');
+ assert.equal(f.dialog.opens,1);assert.equal(f.dialog.closes,0);
+ assert.equal(f.scope.document.body.children.length,1,'No se crea una segunda modal');
  let prevented=false;
- dialog.cancel({preventDefault(){prevented=true;}});
- assert.equal(prevented,true);assert.equal(dialog.open,true);
- dialog.querySelector('button').onclick();
- assert.equal(await pending,true);
- assert.equal(f.children.length,0);
+ f.dialog.events.get('cancel')({preventDefault(){prevented=true;}});
+ assert.equal(prevented,true);assert.equal(f.dialog.open,true);
+ f.next();assert.equal(f.dialog.closes,1);assert.equal(f.dialog.open,false);
 });
 
-test('no se muestra un aviso de otra sesión o despensa',async()=>{
- const f=noticeFixture();f.scope.session={user:{id:'other'}};
- assert.equal(await f.show(f.pantry,f.account),false);
- assert.equal(f.children.length,0);
+test('cancelar antes de crear permite reiniciar la secuencia sin escribir datos',()=>{
+ const f=workflowFixture();f.create.onclick();f.choose();
+ f.dialog.querySelector('.pantry-create-close').onclick();
+ assert.equal(f.dialog.open,false);assert.equal(f.calls.length,0);
+ f.create.onclick();assert.equal(f.dialog.dataset.step,'choose');
+ assert.equal(f.dialog.querySelector('fieldset').hidden,false);
+ assert.equal(f.scope.availablePantries.length,0);
+});
+
+test('un error de alta vuelve al aviso y permite reintentar en la misma ventana',async()=>{
+ const f=workflowFixture();f.create.onclick();f.choose();
+ const pending=f.next();f.finish({error:new Error('Prueba')});await pending;
+ assert.equal(f.dialog.dataset.step,'notice');
+ assert.equal(f.dialog.querySelector('[role="alert"]').hidden,false);
+ assert.equal(f.dialog.opens,1);assert.equal(f.dialog.closes,0);
+ const retry=f.next();f.finish({data:'pantry-retry',error:null});await retry;
+ assert.equal(f.scope.availablePantries.length,1);assert.equal(f.dialog.dataset.step,'ready');
+});
+
+test('reintentar una carga fallida abre la despensa ya creada sin duplicarla',async()=>{
+ const f=workflowFixture();f.loadResults.push(false,true);f.create.onclick();f.choose();
+ const pending=f.next();f.finish({data:'pantry-created',error:null});await pending;
+ assert.equal(f.dialog.dataset.step,'load-error');
+ assert.equal(f.dialog.querySelector('.pantry-create-continue').textContent,'Reintentar');
+ await f.next();
+ assert.equal(f.dialog.dataset.step,'ready');assert.equal(f.calls.length,1);
+ assert.equal(f.loads.length,2);assert.equal(f.scope.availablePantries.length,1);
+ assert.equal(f.loads[0],f.loads[1]);assert.equal(f.dialog.opens,1);assert.equal(f.dialog.closes,0);
+});
+
+test('el cambio de sesión durante el alta no reabre ni actualiza la secuencia anterior',async()=>{
+ const f=workflowFixture();f.create.onclick();f.choose();const pending=f.next();
+ f.scope.session={user:{id:'other'}};f.dialog.close();
+ f.finish({data:'created-before-signout',error:null});await pending;
+ assert.equal(f.scope.availablePantries.length,0);assert.equal(f.loads.length,0);
+ assert.equal(f.dialog.open,false);assert.equal(f.dialog.opens,1);
 });

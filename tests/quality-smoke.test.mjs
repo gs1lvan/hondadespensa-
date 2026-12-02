@@ -33,9 +33,10 @@ test('la despensa abre en la vista normal y permite entrar en Administración', 
  assert.doesNotMatch(html,/id="basicSetupDialog"/);
  assert.doesNotMatch(create,/loadBasicPantry|type="submit"/);
  assert.match(create,/<progress id="pantry-loading-bar"><\/progress>/);
- assert.match(create,/selectedPantry=\{icono:key,nombre:title,button\};\s*iconOptions.hidden=true;\s*notice.hidden=false;/);
+ assert.match(create,/pantryChooser\.append\(mountPantryCreation\(\)\)/);
+ assert.match(create,/selectedPantry=\{icono:key,nombre:name\};\s*setCreationStep\('notice'\)/);
  assert.match(create,/<button class="pantry-create-continue" type="button">Seguir<\/button>/);
- assert.match(create,/next\.onclick=\(\)=>\{\s*if\(!selectedPantry\|\|notice.hidden\)return;\s*return createPantry\(selectedPantry.icono,selectedPantry.nombre,selectedPantry.button\)/,
+ assert.match(create,/if\(creationStep==='notice'&&selectedPantry\)return createPantry\(\)/,
   'La despensa solo se crea al pulsar Seguir tras mostrar el aviso');
  assert.match(create,/p_cargar_catalogo:true,\s*p_frescos:Object\.entries\(freshCatalogGroups\)/,
   'El alta carga las categorías y todos los alimentos secos y frescos');
