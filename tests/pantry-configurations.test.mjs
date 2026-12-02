@@ -104,3 +104,46 @@ test('guardar una configuración incluye también los alimentos que no están ma
  assert.equal('excluidos' in source.secos[0],false);
  assert.deepEqual(fixture().normalizePantryConfiguration(JSON.parse(JSON.stringify(source))),source);
 });
+
+const initializationSource=js.slice(js.indexOf('function initialPantryCategoryRows('),js.indexOf('async function openPantry('));
+const makeInitializer=new Function('scope','with(scope){'+initializationSource+';return {initialPantryCategoryRows,initializeEmptyPantryCategories};}');
+function emptyPantryFixture(){
+ const f=fixture();f.categories.length=0;f.foods.splice(0,1);
+ Object.assign(f.scope,{
+  initial:{'🥫 Conservas':['Atún'],'Arroz y pasta':['Arroz']},
+  catalogRows:[],freshCatalogGroups:{Frutas:['Manzana'],Verduras:['Zanahoria']},
+  bareCategory:value=>value.replace(/^[^\p{L}\p{N}]+/u,'').trim()
+ });
+ return {...f,...makeInitializer(f.scope)};
+}
+
+test('una despensa totalmente vacía recibe todas las categorías de secos y frescos sin alimentos',async()=>{
+ const f=emptyPantryFixture(),account=f.scope.session;
+ assert.equal(await f.initializeEmptyPantryCategories(f.scope.activePantry,account),true);
+ assert.deepEqual(f.categories.map(category=>category.nombre),['Conservas','Arroz y pasta','Frutas','Verduras']);
+ assert.ok(f.categories.every(category=>category.despensa_id==='p1'));
+ assert.deepEqual(f.categories.map(category=>category.grupo_catalogo),['secos','secos','frescos','frescos']);
+ assert.ok(f.mutations.every(change=>change.table==='categorias_despensa'),'No insertar alimentos');
+ assert.equal(f.foods.filter(food=>food.despensa_id==='p1').length,0);
+ assert.equal(await f.initializeEmptyPantryCategories(f.scope.activePantry,account),false);
+ assert.equal(f.categories.length,4,'Reabrir la despensa no duplica categorías');
+});
+
+test('las categorías iniciales usan el catálogo actual y no repiten nombres de secos y frescos',()=>{
+ const f=emptyPantryFixture();
+ f.scope.catalogRows=[{categoria:'Bebidas'},{categoria:'Bebidas'},{categoria:'🍎 Frutas'}];
+ const rows=f.initialPantryCategoryRows('p1');
+ assert.deepEqual(rows.map(category=>category.nombre),['Bebidas','Frutas','Verduras']);
+ assert.equal(rows.find(category=>category.nombre==='Frutas').grupo_catalogo,'frescos');
+});
+
+test('la inicialización conserva las despensas con categorías o alimentos y respeta cambios de sesión',async()=>{
+ for(const existing of ['category','food','session']){
+  const f=emptyPantryFixture(),account=f.scope.session;
+  if(existing==='category')f.categories.push({id:'c-custom',nombre:'Mi categoría',despensa_id:'p1'});
+  if(existing==='food')f.foods.push({id:'f-custom',nombre:'Mi alimento',despensa_id:'p1'});
+  if(existing==='session')f.changeSessionOnRead();
+  assert.equal(await f.initializeEmptyPantryCategories(f.scope.activePantry,account),false);
+  assert.equal(f.mutations.length,0);
+ }
+});

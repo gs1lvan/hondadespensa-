@@ -2011,6 +2011,7 @@ function render(){
   const p=document.createElement('p');p.className='empty';
   p.textContent=!isFoodGroupVisible('dry')&&!isFoodGroupVisible('fresh')
    ?'Has ocultado ambos grupos. Puedes volver a mostrarlos en Administración.'
+   :!q&&pantryCategories().length?'Las categorías están listas. Añade tus alimentos desde Administrar categorías.'
    :'No hay alimentos con este filtro.';
   main.append(p);
  }
@@ -2019,37 +2020,12 @@ function render(){
   .filter(category=>!vintage||isFoodGroupVisible(isFreshCategory(category)?'fresh':'dry'))
   .sort((a,b)=>Number(categoriesWithStock.has(b))-Number(categoriesWithStock.has(a)));
  const groups={dry:document.createDocumentFragment(),fresh:document.createDocumentFragment()};
- const categoriesWithFoods=new Set(data.map(item=>item.category));
- const catalogByCategory=new Map();
- const addCatalogNames=(name,names)=>{
-  const category=findPantryCategory(name)?.nombre??name;
-  const key=categoryIdentity(category);
-  const entries=catalogByCategory.get(key)??new Map();
-  for(const food of names)entries.set(folded(food),food);
-  catalogByCategory.set(key,entries);
- };
- for(const [name,foods] of Object.entries(freshCatalogGroups))addCatalogNames(name,foods);
- if(catalogRows.length){
-  for(const row of catalogRows)addCatalogNames(row.categoria,[row.nombre]);
- }else{
-  for(const [name,foods] of Object.entries(initial))addCatalogNames(name,foods);
- }
  // La preferencia de orden se conserva en el selector oculto; las flechas son el control visible.
  foodGroupOrder.hidden=true;
  for(const category of categories){
   const group=isFreshCategory(category)?'fresh':'dry';
   const inactive=!isFoodGroupVisible(group)&&!categoriesWithStock.has(category);
   const rows=shown.filter(x=>x.category===category);
-  if(!categoriesWithFoods.has(category)&&!pantryCategoryByName.get(category)?.grupo_catalogo){
-   const catalog=catalogByCategory.get(categoryIdentity(category));
-   for(const name of catalog?.values()??[]){
-    if(folded(name).includes(q)){
-     const item={name,category,catalog};
-     item.have=pendingFoodAvailability.has(foodAvailabilityKey(activePantry?.id,item));
-     rows.push(item);
-    }
-   }
-  }
   rows.sort((a,b)=>esCompare(a.name,b.name));
   if(q&&!rows.length)continue;
   const details=document.createElement('details');details.className='category';details.open=openCategories.has(category)||!!q;
@@ -2060,6 +2036,11 @@ function render(){
   });
   details.append(categoryHeader(category,`${rows.filter(x=>x.have).length}/${rows.length}`,
    pantryCategoryByName.get(category)?.icono,!categoriesWithStock.has(category)));
+  if(!rows.length){
+   const hint=document.createElement('p');hint.className='empty';
+   hint.textContent='Todavía no hay alimentos. Añádelos desde Administrar categorías.';
+   details.append(hint);
+  }
   for(const x of rows){
    const row=document.createElement('div');row.className='item'+(x.have?' done':'');
    row.classList.toggle('inactive-category-item',!categoriesWithStock.has(category));
@@ -2443,7 +2424,7 @@ function choosePantry(keepBackground=false,recordHistory=true){
   <button class="pantry-create-close" type="button" aria-label="Cancelar">×</button>
   <fieldset class="pantry-icon-options"><legend>Tipo de despensa</legend></fieldset>
   <div class="pantry-create-notice" hidden>
-   <p id="pantry-create-notice">Por defecto esta despensa se creará vacía así que tendrás que añadir los alimentos que tengas o que vayas a comprar</p>
+   <p id="pantry-create-notice">Esta despensa se creará con todas las categorías, pero sin alimentos. Tendrás que añadir los alimentos que tengas o que vayas a comprar desde Administrar categorías.</p>
    <button class="pantry-create-continue" type="button">Seguir</button>
   </div>
   <div class="pantry-create-progress" hidden>
@@ -2540,7 +2521,40 @@ function choosePantry(keepBackground=false,recordHistory=true){
  pantryChooser.append(create,dialog);
  heading.focus();
 }
+function initialPantryCategoryRows(pantryId){
+ const categories=new Map();
+ const dryNames=catalogRows.length?catalogRows.map(row=>row.categoria):Object.keys(initial);
+ for(const [group,names] of [['secos',dryNames],['frescos',Object.keys(freshCatalogGroups)]]){
+  for(const name of names){
+   const nombre=bareCategory(name),key=categoryIdentity(nombre);
+   if(!key)continue;
+   const row={despensa_id:pantryId,nombre,icono:suggestedCategoryIcon(name)};
+   if(catalogSchemaAvailable!==false)row.grupo_catalogo=group;
+   categories.set(key,row);
+  }
+ }
+ return [...categories.values()];
+}
+async function initializeEmptyPantryCategories(pantry,account){
+ const isCurrent=()=>session===account&&activePantry===pantry;
+ if(!isCurrent())return false;
+ const [categories,foods]=await Promise.all([
+  readPantryCategoriesPage(pantry.id),
+  db.from('alimentos').select('id').eq('despensa_id',pantry.id).range(0,0)
+ ]);
+ if(!isCurrent())return false;
+ if(categories.error||foods.error)throw categories.error??foods.error;
+ // Solo se prepara una despensa sin categorías ni alimentos; nunca se rellena una ya configurada.
+ if(categories.data.length||foods.data.length)return false;
+ const rows=initialPantryCategoryRows(pantry.id);
+ if(!rows.length)return false;
+ const {error}=await db.from('categorias_despensa').insert(rows);
+ // Otra sesión puede haber preparado la misma despensa mientras consultábamos.
+ if(error&&error.code!=='23505')throw error;
+ return isCurrent();
+}
 async function openPantry(pantry,recordHistory=true){
+ const account=session;
  if(recordHistory)writePantryHistory('pantry',pantry.id);
  activePantry=pantry;
  openedFridgeDoors.clear();
@@ -2573,7 +2587,19 @@ async function openPantry(pantry,recordHistory=true){
  adminMode=false;
  showApp(true);
  render();
- await refresh();
+ const refreshed=await refresh();
+ if(refreshed&&session===account&&activePantry===pantry&&!data.length&&!pantryCategoryByName.size){
+  try{
+   if(await initializeEmptyPantryCategories(pantry,account))await refresh();
+  }catch(error){
+   if(session===account&&activePantry===pantry){
+    const message=document.createElement('p');message.className='empty';message.setAttribute('role','status');
+    message.textContent='No se pudieron preparar las categorías. Vuelve a abrir la despensa para intentarlo de nuevo.';
+    $('categoryList').append(message);
+   }
+  }
+ }
+ if(session!==account||activePantry!==pantry)return;
  syncAdminControls();
 }
 function updatePantrySwitchLabel(){
@@ -2839,6 +2865,8 @@ async function signedIn(currentSession,restorePantry=false){
   return;
  }
  availablePantries=pantries;
+ await loadCatalog();
+ if(session!==currentSession)return;
  restoreHomeCardRemoval();
  const selectedId=restorePantry?pantryReloadSelection():null;
  const selected=pantries.find(pantry=>pantry.id===selectedId);
@@ -2856,7 +2884,6 @@ async function signedIn(currentSession,restorePantry=false){
   writePantryHistory('chooser',null,true);
   choosePantry(Boolean(lastBackground),false);
  }
- await loadCatalog();
  if(session!==currentSession)return;
  channel=db.channel('alimentos-honda-v21').on('postgres_changes',{event:'*',schema:'public',table:'alimentos'},()=>refresh()).subscribe();
  catalogChannel=db.channel('catalogo-honda-v21').on('postgres_changes',{event:'*',schema:'public',table:'catalogo'},()=>loadCatalog()).subscribe();

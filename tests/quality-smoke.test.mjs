@@ -26,7 +26,7 @@ test('la despensa abre en la vista normal y permite entrar en Administración', 
  const end=js.indexOf('function updatePantrySwitchLabel()',start);
  assert.ok(start>=0&&end>start,'No se ha encontrado la apertura de despensa');
  const open=js.slice(start,end);
- assert.match(open,/adminMode=false;\s*showApp\(true\);\s*render\(\);\s*await refresh\(\);\s*syncAdminControls\(\)/,
+ assert.match(open,/adminMode=false;\s*showApp\(true\);\s*render\(\);[\s\S]*?await refresh\(\);[\s\S]*?syncAdminControls\(\)/,
   'La primera vista de cada despensa debe mostrar su listado con los controles inicializados');
  const create=js.slice(js.indexOf("function choosePantry("),start);
  assert.doesNotMatch(js,/openBasicSetup|pantrySetup/,'El formulario guiado se ha retirado');
@@ -38,7 +38,7 @@ test('la despensa abre en la vista normal y permite entrar en Administración', 
  assert.match(create,/next\.onclick=\(\)=>\{\s*if\(!selectedPantry\|\|notice.hidden\)return;\s*return createPantry\(selectedPantry.icono,selectedPantry.nombre,selectedPantry.button\)/,
   'La despensa solo se crea al pulsar Seguir tras mostrar el aviso');
  assert.match(create,/p_cargar_catalogo:false,p_frescos:\[\]/,
-  'Las despensas nuevas comienzan vacías y se configuran desde Administrar categorías');
+  'El alta no debe cargar alimentos; la apertura prepara solo las categorías');
  assert.match(js,/\$\('adminToggle'\)\.onclick=\(\)=>\{[\s\S]*?showPantryAdministration\(!adminMode\)/,
   'Se debe poder cambiar de Administración a la despensa y viceversa');
  assert.match(js,/adminToggle\.innerHTML=adminMode\?'← Volver a despensa'/,
