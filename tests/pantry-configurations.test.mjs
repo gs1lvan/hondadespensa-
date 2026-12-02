@@ -147,3 +147,46 @@ test('la inicialización conserva las despensas con categorías o alimentos y re
   assert.equal(f.mutations.length,0);
  }
 });
+
+const noticeSource=js.slice(js.indexOf('let pantryReadyDialog=null;'),js.indexOf('async function openPantry('));
+function noticeFixture(){
+ const children=[],account={user:{id:'u1'}},pantry={id:'p1'};
+ const scope={session:account,activePantry:pantry,document:{
+  body:{append:dialog=>children.push(dialog)},
+  createElement(){
+   const events=new Map(),button={};
+   return {
+    open:false,returnValue:'',setAttribute(){},querySelector:()=>button,
+    addEventListener:(name,handler)=>events.set(name,handler),
+    showModal(){this.open=true;},
+    close(value=''){this.returnValue=value;this.open=false;events.get('close')();},
+    cancel(event){events.get('cancel')(event);},
+    remove(){children.splice(children.indexOf(this),1);}
+   };
+  }
+ }};
+ const show=new Function('scope','with(scope){'+noticeSource+';return showPantryReadyNotice;}')(scope);
+ return {show,scope,children,account,pantry};
+}
+
+test('el segundo aviso permanece abierto hasta pulsar Siguiente y se retira al avanzar',async()=>{
+ const f=noticeFixture();
+ const pending=f.show(f.pantry,f.account);let settled=false;
+ pending.then(()=>{settled=true;});
+ await Promise.resolve();
+ const dialog=f.children[0];
+ assert.equal(settled,false);assert.equal(dialog.open,true);
+ assert.match(dialog.innerHTML,/>Siguiente<\/button>/);
+ let prevented=false;
+ dialog.cancel({preventDefault(){prevented=true;}});
+ assert.equal(prevented,true);assert.equal(dialog.open,true);
+ dialog.querySelector('button').onclick();
+ assert.equal(await pending,true);
+ assert.equal(f.children.length,0);
+});
+
+test('no se muestra un aviso de otra sesión o despensa',async()=>{
+ const f=noticeFixture();f.scope.session={user:{id:'other'}};
+ assert.equal(await f.show(f.pantry,f.account),false);
+ assert.equal(f.children.length,0);
+});

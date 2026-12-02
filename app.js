@@ -2228,9 +2228,11 @@ pantryStyle.textContent=`
 .pantry-chooser .pantry-create { display:block; width:auto; margin:18px auto 0 }
 .pantry-create-dialog { width:min(440px, calc(100% - 28px)); max-height:calc(100dvh - 32px); overflow:auto; padding:18px; border:1px solid var(--theme-edge,#76a4c1); border-radius:18px; background:var(--control-surface,#0b2940); color:var(--control-ink,#fff1ce) }
 .pantry-create-dialog::backdrop { background:#03101cba }
+.pantry-ready-dialog { font-family:Georgia,serif }
+.pantry-ready-dialog h2 { margin:0 0 18px; font-size:clamp(24px,6vw,30px); line-height:1.2 }
 .pantry-create-notice { margin:0; padding:18px; border:1px solid var(--theme-edge,#76a4c1); border-radius:10px; background:var(--control-raised,#133950) }
 .pantry-create-notice p { margin:0; font-size:1.125rem; line-height:1.6 }
-.pantry-chooser .pantry-create-continue { display:block; min-height:44px; margin:18px 0 0; text-align:center; font-size:1rem }
+.pantry-chooser .pantry-create-continue, .pantry-ready-dialog .pantry-create-continue { display:block; min-height:44px; margin:18px 0 0; text-align:center; font-size:1rem }
 .pantry-create-dialog :is(.pantry-icon-options,.pantry-create-notice)[hidden] { display:none }
 .pantry-create-dialog .pantry-create-close { position:absolute; inset-block-start:6px; inset-inline-end:6px; display:flex; align-items:center; justify-content:center; width:44px; height:44px; margin:0; padding:0; background:none; border:0; box-shadow:none; font:24px/1 system-ui }
 .pantry-create-dialog [role=status] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
@@ -2362,6 +2364,7 @@ window.addEventListener('popstate',event=>{
 });
 
 function choosePantry(keepBackground=false,recordHistory=true){
+ pantryReadyDialog?.close();
  if(recordHistory&&activePantry&&(savingViewStyle||savingIconFamily||$('alternateHome').disabled))return;
  if(recordHistory)writePantryHistory('chooser');
  if(!activePantry&&keepBackground!==true){
@@ -2553,7 +2556,39 @@ async function initializeEmptyPantryCategories(pantry,account){
  if(error&&error.code!=='23505')throw error;
  return isCurrent();
 }
+let pantryReadyDialog=null;
+function showPantryReadyNotice(pantry,account){
+ if(session!==account||activePantry!==pantry)return Promise.resolve(false);
+ pantryReadyDialog?.close();
+ const dialog=document.createElement('dialog');
+ dialog.className='pantry-create-dialog pantry-ready-dialog';
+ dialog.setAttribute('closedby','none');
+ dialog.setAttribute('aria-labelledby','pantry-ready-title');
+ dialog.setAttribute('aria-describedby','pantry-ready-message');
+ dialog.innerHTML=`
+  <h2 id="pantry-ready-title">Tu despensa está lista</h2>
+  <div class="pantry-create-notice">
+   <p id="pantry-ready-message">Ya tienes todas las categorías de alimentos secos y frescos, sin alimentos dentro. Para añadir los que tengas o vayas a comprar, entra en Administrar categorías.</p>
+   <button class="pantry-create-continue" type="button" autofocus>Siguiente</button>
+  </div>`;
+ dialog.querySelector('button').onclick=()=>dialog.close('next');
+ dialog.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();}
+ });
+ dialog.addEventListener('cancel',event=>event.preventDefault());
+ return new Promise(resolve=>{
+  dialog.addEventListener('close',()=>{
+   if(pantryReadyDialog===dialog)pantryReadyDialog=null;
+   dialog.remove();
+   resolve(dialog.returnValue==='next');
+  },{once:true});
+  document.body.append(dialog);
+  pantryReadyDialog=dialog;
+  dialog.showModal();
+ });
+}
 async function openPantry(pantry,recordHistory=true){
+ pantryReadyDialog?.close();
  const account=session;
  if(recordHistory)writePantryHistory('pantry',pantry.id);
  activePantry=pantry;
@@ -2587,10 +2622,14 @@ async function openPantry(pantry,recordHistory=true){
  adminMode=false;
  showApp(true);
  render();
+ let categoriesPrepared=false;
  const refreshed=await refresh();
  if(refreshed&&session===account&&activePantry===pantry&&!data.length&&!pantryCategoryByName.size){
   try{
-   if(await initializeEmptyPantryCategories(pantry,account))await refresh();
+   if(await initializeEmptyPantryCategories(pantry,account)){
+    const ready=await refresh();
+    categoriesPrepared=!!ready&&pantryCategoryByName.size>0&&!data.length;
+   }
   }catch(error){
    if(session===account&&activePantry===pantry){
     const message=document.createElement('p');message.className='empty';message.setAttribute('role','status');
@@ -2601,6 +2640,7 @@ async function openPantry(pantry,recordHistory=true){
  }
  if(session!==account||activePantry!==pantry)return;
  syncAdminControls();
+ if(categoriesPrepared)showPantryReadyNotice(pantry,account);
 }
 function updatePantrySwitchLabel(){
  if(!activePantry)return;
@@ -2811,6 +2851,7 @@ async function removePantry(pantry,button,status){
 deletePantryButton.onclick=()=>removePantry(activePantry,deletePantryButton,deletePantryStatus);
 
 async function signedIn(currentSession,restorePantry=false){
+ pantryReadyDialog?.close();
  session=currentSession;
  $('adminToolsPanel').hidden=!isAdministrator();
  $('savePantryConfigurationSection').hidden=!isAdministrator();
