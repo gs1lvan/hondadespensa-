@@ -2234,7 +2234,7 @@ pantryStyle.textContent=`
 .pantry-create-notice { margin:0; padding:18px; border:1px solid var(--theme-edge,#76a4c1); border-radius:10px; background:var(--control-raised,#133950) }
 .pantry-create-notice p { margin:0; font-size:1.125rem; line-height:1.6 }
 .pantry-create-dialog .pantry-create-continue { display:block; width:100%; min-height:44px; margin:18px 0 0; text-align:center; font-size:1rem }
-.pantry-create-dialog :is(.pantry-icon-options,.pantry-create-notice)[hidden] { display:none }
+.pantry-create-dialog :is(.pantry-icon-options,.pantry-create-notice,.pantry-create-progress)[hidden] { display:none }
 .pantry-create-dialog .pantry-create-close { position:absolute; inset-block-start:6px; inset-inline-end:6px; display:flex; align-items:center; justify-content:center; width:44px; height:44px; margin:0; padding:0; background:none; border:0; box-shadow:none; font:24px/1 system-ui }
 .pantry-create-dialog [role=status] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 .pantry-create-progress { display:grid; gap:8px; margin-block-start:14px }
@@ -2455,9 +2455,10 @@ function mountPantryCreation(){
  const loading=dialog.querySelector('.pantry-create-progress');
  const status=dialog.querySelector('[role="status"]');
  const feedback=dialog.querySelector('[role="alert"]');
- let creationStep='choose',selectedPantry=null,createdPantry=null,creationAccount=null;
+ let creationStep='choose',selectedPantry=null,createdPantry=null,creationAccount=null,creationStartedAt=0;
  const canCancel=()=>creationStep==='choose'||creationStep==='notice';
  function setCreationStep(step){
+  if(step==='creating'&&creationStep!=='creating')creationStartedAt=Date.now();
   creationStep=step;
   dialog.dataset.step=step;
   iconOptions.hidden=step!=='choose';
@@ -2547,6 +2548,9 @@ function mountPantryCreation(){
    const ready=await openPantry(createdPantry);
    if(session!==creationAccount||!dialog.open)return;
    if(!ready||activePantry!==createdPantry)throw new Error('No se pudo cargar la despensa.');
+   const remaining=4000-(Date.now()-creationStartedAt);
+   if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
+   if(session!==creationAccount||!dialog.open)return;
    setCreationStep('ready');
   }catch{
    if(session===creationAccount&&dialog.open)setCreationStep('load-error');
